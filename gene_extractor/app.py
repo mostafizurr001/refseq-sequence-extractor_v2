@@ -432,6 +432,255 @@ if page == "🔬 Gene Extractor":
         with col4:
             success_rate = (successful_count / len(genes) * 100) if genes else 0
             st.metric("Success Rate", f"{success_rate:.1f}%")
+        
+        # Visualizations section - show whenever we have metadata
+        if metadata_rows:
+            st.markdown("---")
+            st.markdown("### 📈 Data Visualizations")
+            df = pd.DataFrame(metadata_rows)
+            
+            # Success/Failure visualization
+            if successful_count > 0 or failed_count > 0:
+                col1, col2 = st.columns(2)
+                with col1:
+                    success_data = {
+                        'Status': ['Successful', 'Failed'],
+                        'Count': [successful_count, failed_count]
+                    }
+                    fig_success = px.pie(
+                        success_data,
+                        values='Count',
+                        names='Status',
+                        title='Success Rate Distribution',
+                        color_discrete_map={'Successful': '#10b981', 'Failed': '#ef4444'},
+                        hole=0.4
+                    )
+                    fig_success.update_traces(textposition='inside', textinfo='percent+label')
+                    st.plotly_chart(fig_success, use_container_width=True)
+                
+                with col2:
+                    fig_bar = px.bar(
+                        success_data,
+                        x='Status',
+                        y='Count',
+                        title='Success vs Failure Count',
+                        color='Status',
+                        color_discrete_map={'Successful': '#10b981', 'Failed': '#ef4444'}
+                    )
+                    fig_bar.update_layout(showlegend=False)
+                    st.plotly_chart(fig_bar, use_container_width=True)
+            
+            # Nucleotide-specific visualizations
+            if sequence_type == "Nucleotide" and 'GC%' in df.columns:
+                st.markdown("#### 🧬 Nucleotide Sequence Analysis")
+                
+                # GC Content and Length Analysis
+                col1, col2 = st.columns(2)
+                with col1:
+                    full_seqs = df[df['Region'] == 'FULL']
+                    if not full_seqs.empty and 'GC%' in full_seqs.columns:
+                        fig_gc = px.histogram(
+                            full_seqs,
+                            x='GC%',
+                            nbins=20,
+                            title='GC Content Distribution',
+                            labels={'GC%': 'GC Content (%)', 'count': 'Number of Sequences'},
+                            color_discrete_sequence=['#667eea'],
+                            marginal="box"
+                        )
+                        fig_gc.update_layout(bargap=0.1)
+                        st.plotly_chart(fig_gc, use_container_width=True)
+                
+                with col2:
+                    if 'Length' in df.columns and 'Region' in df.columns:
+                        fig_len = px.box(
+                            df,
+                            x='Region',
+                            y='Length',
+                            title='Sequence Length by Region',
+                            color='Region',
+                            color_discrete_sequence=['#667eea', '#764ba2', '#f093fb']
+                        )
+                        fig_len.update_layout(showlegend=True)
+                        st.plotly_chart(fig_len, use_container_width=True)
+                
+                # Scatter plot: GC% vs Length
+                if not full_seqs.empty and len(full_seqs) > 1 and 'GC%' in full_seqs.columns:
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        fig_scatter = px.scatter(
+                            full_seqs,
+                            x='Length',
+                            y='GC%',
+                            color='Gene',
+                            size='Length',
+                            hover_data=['Accession', 'Organism'] if 'Accession' in full_seqs.columns and 'Organism' in full_seqs.columns else None,
+                            title='GC Content vs Sequence Length',
+                            labels={'Length': 'Sequence Length (bp)', 'GC%': 'GC Content (%)'}
+                        )
+                        fig_scatter.update_layout(showlegend=False)
+                        st.plotly_chart(fig_scatter, use_container_width=True)
+                    
+                    with col2:
+                        # Nucleotide composition pie chart - check if columns exist
+                        nuc_count_cols = ['A', 'T', 'G', 'C']
+                        available_count_cols = [col for col in nuc_count_cols if col in full_seqs.columns]
+                        if available_count_cols:
+                            total_nucleotides = {col: full_seqs[col].sum() for col in available_count_cols}
+                            if sum(total_nucleotides.values()) > 0:  # Only show if there's data
+                                fig_composition = go.Figure(data=[go.Pie(
+                                    labels=list(total_nucleotides.keys()),
+                                    values=list(total_nucleotides.values()),
+                                    hole=0.4,
+                                    marker_colors=['#667eea', '#764ba2', '#f093fb', '#4facfe'][:len(total_nucleotides)],
+                                    textinfo='label+percent',
+                                    textposition='outside'
+                                )])
+                                fig_composition.update_layout(
+                                    title='Overall Nucleotide Composition',
+                                    showlegend=True
+                                )
+                                st.plotly_chart(fig_composition, use_container_width=True)
+                
+                # Detailed nucleotide composition bar chart
+                if not full_seqs.empty:
+                    # Check if nucleotide percentage columns exist
+                    nuc_cols = ['A%', 'T%', 'G%', 'C%']
+                    available_nuc_cols = [col for col in nuc_cols if col in full_seqs.columns]
+                    
+                    if available_nuc_cols:
+                        st.markdown("#### 📊 Detailed Composition Analysis")
+                        col1, col2 = st.columns(2)
+                        
+                        with col1:
+                            # Individual nucleotide percentages
+                            nuc_percentages = full_seqs[available_nuc_cols].mean()
+                            fig_nuc = px.bar(
+                                x=nuc_percentages.index,
+                                y=nuc_percentages.values,
+                                title='Average Nucleotide Percentage',
+                                labels={'x': 'Nucleotide', 'y': 'Percentage (%)'},
+                                color=nuc_percentages.index,
+                                color_discrete_map={'A%': '#667eea', 'T%': '#764ba2', 'G%': '#f093fb', 'C%': '#4facfe'}
+                            )
+                            fig_nuc.update_layout(showlegend=False)
+                            st.plotly_chart(fig_nuc, use_container_width=True)
+                        
+                        with col2:
+                            # GC vs AT content comparison
+                            if 'AT%' in full_seqs.columns and 'GC%' in full_seqs.columns:
+                                comparison_data = pd.DataFrame({
+                                    'Content Type': ['GC%', 'AT%'],
+                                    'Average': [
+                                        full_seqs['GC%'].mean(),
+                                        full_seqs['AT%'].mean()
+                                    ]
+                                })
+                                fig_comp = px.bar(
+                                    comparison_data,
+                                    x='Content Type',
+                                    y='Average',
+                                    title='Average GC% vs AT% Content',
+                                    labels={'Average': 'Percentage (%)'},
+                                    color='Content Type',
+                                    color_discrete_map={'GC%': '#f093fb', 'AT%': '#4facfe'}
+                                )
+                                st.plotly_chart(fig_comp, use_container_width=True)
+                
+                # Gene-wise comparison
+                if len(full_seqs) > 1 and len(full_seqs) <= 20 and 'GC%' in full_seqs.columns:  # Only show if reasonable number of genes and GC% exists
+                    st.markdown("#### 🔬 Gene-wise Comparison")
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        fig_gene_gc = px.bar(
+                            full_seqs.sort_values('GC%'),
+                            x='Gene',
+                            y='GC%',
+                            title='GC Content by Gene',
+                            labels={'GC%': 'GC Content (%)'},
+                            color='GC%',
+                            color_continuous_scale='Viridis'
+                        )
+                        fig_gene_gc.update_layout(xaxis_tickangle=-45)
+                        st.plotly_chart(fig_gene_gc, use_container_width=True)
+                    
+                    with col2:
+                        if 'Length' in full_seqs.columns:
+                            fig_gene_len = px.bar(
+                                full_seqs.sort_values('Length'),
+                                x='Gene',
+                                y='Length',
+                                title='Sequence Length by Gene',
+                                labels={'Length': 'Length (bp)'},
+                                color='Length',
+                                color_continuous_scale='Plasma'
+                            )
+                            fig_gene_len.update_layout(xaxis_tickangle=-45)
+                            st.plotly_chart(fig_gene_len, use_container_width=True)
+                
+                # 3'UTR specific visualizations
+                utr_seqs = df[df['Region'] == "3'UTR"] if 'Region' in df.columns else pd.DataFrame()
+                if not utr_seqs.empty:
+                    st.markdown("#### 🧪 3'UTR Analysis")
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        if 'Length' in utr_seqs.columns:
+                            fig_utr_len = px.histogram(
+                                utr_seqs,
+                                x='Length',
+                                nbins=15,
+                                title='3\'UTR Length Distribution',
+                                labels={'Length': 'Length (bp)', 'count': 'Number of Sequences'},
+                                color_discrete_sequence=['#764ba2']
+                            )
+                            st.plotly_chart(fig_utr_len, use_container_width=True)
+                    
+                    with col2:
+                        if 'GC%' in utr_seqs.columns:
+                            fig_utr_gc = px.histogram(
+                                utr_seqs,
+                                x='GC%',
+                                nbins=15,
+                                title='3\'UTR GC Content Distribution',
+                                labels={'GC%': 'GC Content (%)', 'count': 'Number of Sequences'},
+                                color_discrete_sequence=['#f093fb']
+                            )
+                            st.plotly_chart(fig_utr_gc, use_container_width=True)
+            
+            # General sequence statistics (for both nucleotide and protein)
+            if 'Length' in df.columns:
+                st.markdown("#### 📏 Sequence Length Statistics")
+                full_seqs = df[df['Region'] == 'FULL'] if 'Region' in df.columns else df
+                
+                if not full_seqs.empty:
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        # Length distribution
+                        fig_len_dist = px.histogram(
+                            full_seqs,
+                            x='Length',
+                            nbins=20,
+                            title='Sequence Length Distribution',
+                            labels={'Length': 'Length (bp or aa)', 'count': 'Number of Sequences'},
+                            color_discrete_sequence=['#667eea'],
+                            marginal="violin"
+                        )
+                        st.plotly_chart(fig_len_dist, use_container_width=True)
+                    
+                    with col2:
+                        # Summary statistics - display as metrics for stability
+                        if len(full_seqs) > 0:
+                            st.markdown("**Summary Statistics**")
+                            # Use a container to prevent layout shifts
+                            with st.container():
+                                st.metric("Min Length", f"{full_seqs['Length'].min():,}")
+                                st.metric("Max Length", f"{full_seqs['Length'].max():,}")
+                                st.metric("Mean Length", f"{round(full_seqs['Length'].mean(), 2):,}")
+                                st.metric("Median Length", f"{full_seqs['Length'].median():,}")
+                                st.metric("Total Sequences", len(full_seqs))
 
         # Download section
         st.markdown("### 💾 Download Results")
@@ -447,6 +696,7 @@ if page == "🔬 Gene Extractor":
                     "text/csv",
                     use_container_width=True
                 )
+                st.markdown("### 📋 Metadata Table")
                 st.dataframe(df, use_container_width=True)
         else:
             col1, col2 = st.columns(2)
@@ -459,50 +709,11 @@ if page == "🔬 Gene Extractor":
                     use_container_width=True
                 )
                 Analytics.track_download("zip", len(zip_buffer.getvalue()))
-            # Metadata section
+            # Metadata section - table is shown in visualizations section above
             if metadata_rows:
                 df = pd.DataFrame(metadata_rows)
-                st.markdown("### 📋 Metadata & Analysis")
+                st.markdown("### 📋 Metadata Table")
                 st.dataframe(df, use_container_width=True)
-                # Statistics if nucleotide sequences
-                if sequence_type == "Nucleotide" and 'GC%' in df.columns:
-                    st.markdown("#### 📈 Sequence Statistics")
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        fig_gc = px.histogram(
-                            df[df['Region'] == 'FULL'],
-                            x='GC%',
-                            title='GC Content Distribution',
-                            labels={'GC%': 'GC Content (%)'},
-                            color_discrete_sequence=['#667eea']
-                        )
-                        st.plotly_chart(fig_gc, use_container_width=True)
-                    with col2:
-                        fig_len = px.box(
-                            df,
-                            x='Region',
-                            y='Length',
-                            title='Sequence Length by Region',
-                            color='Region',
-                            color_discrete_sequence=['#667eea', '#764ba2']
-                        )
-                        st.plotly_chart(fig_len, use_container_width=True)
-                    full_seqs = df[df['Region'] == 'FULL']
-                    if not full_seqs.empty:
-                        total_nucleotides = {
-                            'A': full_seqs['A'].sum(),
-                            'T': full_seqs['T'].sum(),
-                            'G': full_seqs['G'].sum(),
-                            'C': full_seqs['C'].sum()
-                        }
-                        fig_composition = go.Figure(data=[go.Pie(
-                            labels=list(total_nucleotides.keys()),
-                            values=list(total_nucleotides.values()),
-                            hole=0.4,
-                            marker_colors=['#667eea', '#764ba2', '#f093fb', '#4facfe']
-                        )])
-                        fig_composition.update_layout(title='Overall Nucleotide Composition')
-                        st.plotly_chart(fig_composition, use_container_width=True)
                 # Export options
                 col1, col2 = st.columns(2)
                 with col1:
